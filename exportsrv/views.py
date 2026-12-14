@@ -283,7 +283,7 @@ def export_post_payload_base(payload, style, format=-1):
 
     # verify bibcode is a list and has at least one non empty element
     if not isinstance(bibcodes, list) or not any(bibcodes):
-        return return_response({'error': 'at least one bibcode is needed in the list'}, 400)
+        return {'error': 'at least one bibcode is needed in the list'}, 400
 
     if format == -1:
         current_app.logger.info('received request with bibcodes={bibcodes} to export in {style} style using sort order={sort}'.
@@ -1008,6 +1008,75 @@ def csl_ieee_format_export_get(bibcode):
                                     csl_style='ieee', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.full,
                                     export_output_format=adsOutputFormat.default, request_type='GET')
 
+@register_endpoint('AAS', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/aas', methods=['POST'])
+def csl_aas_format_export_post():
+    results, status = get_payload(request)
+    if status == 200:
+        payload = results['payload']
+        results, status = export_post_payload_base(payload, 'aas', 2)
+        if status == 200:
+            export_output_format = get_export_output_format_from_payload(payload)
+            return return_csl_format_export(solr_data=results,
+                                            csl_style='aas', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.abbreviated,
+                                            export_output_format=export_output_format, request_type='POST')
+    return return_response(results, status)
+
+@register_endpoint('AAS', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/aas/<bibcode>', methods=['GET'])
+def csl_aas_format_export_get(bibcode):
+    return return_csl_format_export(solr_data=export_get(bibcode, 'aas', 2),
+                                    csl_style='aas', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.abbreviated,
+                                    export_output_format=adsOutputFormat.default, request_type='GET')
+
+@register_endpoint('AAS (PSJ)', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/aas-psj', methods=['POST'])
+def csl_aas_psj_format_export_post():
+    results, status = get_payload(request)
+    if status == 200:
+        payload = results['payload']
+        results, status = export_post_payload_base(payload, 'aas-psj', 2)
+        if status == 200:
+            export_output_format = get_export_output_format_from_payload(payload)
+            return return_csl_format_export(solr_data=results,
+                                            csl_style='aas-psj', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.abbreviated,
+                                            export_output_format=export_output_format, request_type='POST')
+    return return_response(results, status)
+
+@register_endpoint('AAS (PSJ)', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/aas-psj/<bibcode>', methods=['GET'])
+def csl_aas_psj_format_export_get(bibcode):
+    return return_csl_format_export(solr_data=export_get(bibcode, 'aas-psj', 2),
+                                    csl_style='aas-psj', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.abbreviated,
+                                    export_output_format=adsOutputFormat.default, request_type='GET')
+
+@register_endpoint('Icarus (Text)', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/icarus-text', methods=['POST'])
+def csl_icarus_text_format_export_post():
+    results, status = get_payload(request)
+    if status == 200:
+        payload = results['payload']
+        results, status = export_post_payload_base(payload, 'icarus-text', 2)
+        if status == 200:
+            export_output_format = get_export_output_format_from_payload(payload)
+            return return_csl_format_export(solr_data=results,
+                                            csl_style='icarus-text', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.full,
+                                            export_output_format=export_output_format, request_type='POST')
+    return return_response(results, status)
+
+@register_endpoint('Icarus (Text)', 'HTML', 'rtf')
+@advertise(scopes=[], rate_limit=[1000, 3600 * 24])
+@bp.route('/icarus-text/<bibcode>', methods=['GET'])
+def csl_icarus_text_format_export_get(bibcode):
+    return return_csl_format_export(solr_data=export_get(bibcode, 'icarus-text', 2),
+                                    csl_style='icarus-text', export_format=adsFormatter.unicode, journal_format=adsJournalFormat.full,
+                                    export_output_format=adsOutputFormat.default, request_type='GET')
+
 @register_endpoint('AGU', 'HTML', 'rtf')
 @advertise(scopes=[], rate_limit=[1000, 3600 * 24])
 @bp.route('/agu', methods=['POST'])
@@ -1133,7 +1202,7 @@ def csl_format_export():
         if status == 200:
             export_journal_format = get_export_format_for_journal_style(payload, csl_style)
             export_output_format = get_export_output_format_from_payload(payload)
-            return return_csl_format_export(results, csl_style, export_format, export_journal_format, export_output_format)
+            return return_csl_format_export(results, csl_style, int(export_format), export_journal_format, export_output_format)
 
     return return_response(results, status)
 

@@ -30,13 +30,19 @@ class TestExportsError(TestCase):
                       '/bibtex','/bibtexabs',
                       '/ads','/endnote','/procite','/ris','/refworks','/medlars',
                       '/dcxml','/refxml','/refabsxml',
-                      '/aastex','/icarus','/mnras','/soph']:
+                      '/aastex','/icarus','/mnras','/soph','/aas','/aas-psj','/icarus-text']:
             r = self.client.post(route)
             status = r.status_code
             response = r.data
             self.assertEqual(status, 400)
             self.assertEqual(response, b'{"error": "no information received"}')
 
+
+    def test_empty_bibcode_list(self):
+        for route in ['/aas', '/aas-psj', '/icarus-text']:
+            response = self.client.post(route, json={'bibcode': []})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json, {'error': 'at least one bibcode is needed in the list'})
 
     def test_no_payload_get(self):
         """
@@ -45,7 +51,7 @@ class TestExportsError(TestCase):
         for route in ['/bibtex','/bibtexabs',
                       '/ads','/endnote','/procite','/ris','/refworks','/medlars',
                       '/dcxml','/refxml','/refabsxml',
-                      '/aastex','/icarus','/mnras','/soph']:
+                      '/aastex','/icarus','/mnras','/soph','/aas','/aas-psj','/icarus-text']:
             r = self.client.get(route)
             status = r.status_code
             self.assertEqual(status, 405)
@@ -59,7 +65,7 @@ class TestExportsError(TestCase):
                       '/bibtex','/bibtexabs',
                       '/ads','/endnote','/procite','/ris','/refworks','/medlars',
                       '/dcxml','/refxml','/refabsxml',
-                      '/aastex','/icarus','/mnras','/soph']:
+                      '/aastex','/icarus','/mnras','/soph','/aas','/aas-psj','/icarus-text']:
             r = self.client.post(route, data=json.dumps({'missingParamsPayload':''}))
             status = r.status_code
             response = r.data
@@ -74,7 +80,7 @@ class TestExportsError(TestCase):
         endpoints = ['/csl', '/custom']
         payload = {'bibcode': '', 'style': '', 'format': ''}
         expected_errors = [
-            b'{"error": "unrecognizable style (supprted formats are: aastex, icarus, mnras, soph, aspc, apsj, aasj, ieee, agu, gsa, ams)"}',
+            b'{"error": "unrecognizable style (supprted formats are: aastex, icarus, mnras, soph, aspc, apsj, aasj, ieee, agu, gsa, ams, aas, aas-psj, icarus-text)"}',
             b'{"error": "invalid custom format"}'
         ]
         for endpoint, expected_error in zip(endpoints, expected_errors):
@@ -90,7 +96,7 @@ class TestExportsError(TestCase):
         Ensure that if payload contains the supported styles for each endpoints otherwise returns 400
         """
         payload = {'bibcode': '1989ApJ...342L..71R', 'style': 'nonExsistingStyle', 'format': 'nonEsistingFormat'}
-        end_point = {'/csl':b'{"error": "unrecognizable style (supprted formats are: aastex, icarus, mnras, soph, aspc, apsj, aasj, ieee, agu, gsa, ams)"}'}
+        end_point = {'/csl':b'{"error": "unrecognizable style (supprted formats are: aastex, icarus, mnras, soph, aspc, apsj, aasj, ieee, agu, gsa, ams, aas, aas-psj, icarus-text)"}'}
         for key in end_point:
             r = self.client.post(key, data=json.dumps(payload))
             status = r.status_code
