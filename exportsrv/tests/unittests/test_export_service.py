@@ -195,6 +195,21 @@ class TestExports(TestCase):
         # now compare it with an already formatted data that we know is correct
         assert (csl_export == cslTest.data_Icarus_text)
 
+    def test_aas_missing_book_title(self):
+        """An empty publication group should leave just one separator after the year."""
+        book = next(item for item in CSLJson(solrdata.data).get() if item['locator'] == '1995anda.book.....N')
+        for style in ('aas', 'aas-psj', 'aastex', 'aastex-psj'):
+            latex = style in ('aastex', 'aastex-psj')
+            output = adsFormatter.latex if latex else adsFormatter.unicode
+            for doi in ('', 'doi:10.1234/test'):
+                with self.subTest(style=style, doi=doi):
+                    record = dict(book, title='', DOI=doi)
+                    result = CSLFormat([record], style, output).get(adsOrganizer.plain, adsOutputFormat.classic)
+                    suffix = '.'
+                    if doi:
+                        suffix = ('. ' if latex else ', ') + doi
+                    assert result['export'].rstrip().endswith('1995' + suffix)
+
     def test_aastex(self):
         """ test csl format aastex """
 
@@ -800,8 +815,8 @@ class TestExports(TestCase):
         """ test bibcodes that have no volume and page but doi for all CSLFormat formats """
 
         csl_export_output = {
-            'aas': 'Aharon, P. 2005, GML, doi:10.1007/s00367-005-0006-y\n',
-            'aas-psj': 'Aharon, P. 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico, GML, doi:10.1007/s00367-005-0006-y\n',
+            'aas': 'Aharon, P. 2005, GML...tmp, doi:10.1007/s00367-005-0006-y\n',
+            'aas-psj': 'Aharon, P. 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico, GML...tmp, doi:10.1007/s00367-005-0006-y\n',
             'aastex': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A} Aharon, P.\\ 2005, Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
             'aastex-psj': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A} Aharon, P.\\ 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico, Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
             'icarus-text': 'Aharon, P. 2005. Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico. Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
@@ -827,8 +842,8 @@ class TestExports(TestCase):
         """ test doi that is encoded properly """
 
         csl_export_output = {
-            'aas': 'Greisen, E. W. 2003, Information Handling in Astronomy - Historical Vistas, 285, 109, doi:10.1007/0-306-48080-8_7\n',
-            'aas-psj': 'Greisen, E. W. 2003, AIPS, the VLA, and the VLBA, Information Handling in Astronomy - Historical Vistas, 285, 109, doi:10.1007/0-306-48080-8_7\n',
+            'aas': 'Greisen, E. W. 2003, ASSL, 285, 109, doi:10.1007/0-306-48080-8_7\n',
+            'aas-psj': 'Greisen, E. W. 2003, AIPS, the VLA, and the VLBA, ASSL, 285, 109, doi:10.1007/0-306-48080-8_7\n',
             'aastex': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G} Greisen, E.~W.\\ 2003, Information Handling in Astronomy - Historical Vistas, 285, 109. doi:10.1007/0-306-48080-8\_7\n',
             'aastex-psj': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G} Greisen, E.~W.\\ 2003, AIPS, the VLA, and the VLBA, Information Handling in Astronomy - Historical Vistas, 285, 109. doi:10.1007/0-306-48080-8\_7\n',
             'icarus-text': 'Greisen, E. W. 2003. AIPS, the VLA, and the VLBA. Information Handling in Astronomy - Historical Vistas 109. doi:10.1007/0-306-48080-8_7\n',

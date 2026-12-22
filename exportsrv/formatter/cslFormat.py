@@ -77,7 +77,7 @@ class CSLFormat(Format):
         """
         if self.csl_style in self.TEXT_STYLES:
             for data in self.for_cls:
-                if self.csl_style == 'aas':
+                if self.csl_style == 'aas' and data['type'] not in ['book', 'dataset', 'software']:
                     data.pop('title', None)
                 elif data.get('title'):
                     title = mathml_to_plaintext(data['title'])
@@ -85,8 +85,8 @@ class CSLFormat(Format):
                 if self.csl_style == 'icarus-text':
                     # Icarus renders the page field, while CSLJson stores article IDs in number.
                     data['page'] = data.get('page') or data.get('number', '')
-                elif data['type'] == 'article':
-                    data['container-title'] = self.get_bibstem(data['bibstem']) or data['container-title']
+                else:
+                    data['container-title'] = self.get_pub_abbrev(data['bibstem']) or data['container-title']
             return
 
         # for mnras we need abbreviation of the journal names
@@ -101,7 +101,7 @@ class CSLFormat(Format):
             if self.journal_format == adsJournalFormat.macro or self.journal_format == adsJournalFormat.default:
                 journal_macros = dict([(k, v) for k, v in current_app.config['EXPORT_SERVICE_AASTEX_JOURNAL_MACRO']])
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = journal_macros.get(Format(None).get_bibstem(data['bibstem']), encode_laTex(data['container-title']))
@@ -111,7 +111,7 @@ class CSLFormat(Format):
                         data['DOI'] = encode_latex_doi(data['DOI'])
             elif self.journal_format == adsJournalFormat.abbreviated:
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = encode_laTex(Format(None).get_pub_abbrev(data['bibstem']))
@@ -121,7 +121,7 @@ class CSLFormat(Format):
                         data['DOI'] = encode_latex_doi(data['DOI'])
             elif self.journal_format == adsJournalFormat.full:
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = encode_laTex(data['container-title'])
@@ -242,6 +242,10 @@ class CSLFormat(Format):
         :param index:
         :return:
         """
+        if self.csl_style in ('aas', 'aas-psj', 'aastex', 'aastex-psj'):
+            # The CSL year suffix leaves a dangling comma when the publication group is empty.
+            biblio = re.sub(r'(?<=\d{4}),\s*\.(?=\s*(?:doi:|$))', '.', biblio)
+
         if self.csl_style in self.TEXT_STYLES and self.export_format == adsFormatter.unicode:
             biblio = unescape(biblio)
         if self.csl_style == 'icarus-text':
