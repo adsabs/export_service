@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+from html import unescape
+
 from flask import current_app
 from citeproc import Citation, CitationItem
 from citeproc import CitationStylesStyle, CitationStylesBibliography
@@ -21,6 +23,7 @@ from exportsrv.utils import mathml_to_plaintext
 
 class CSLFormat(Format):
 
+    TEXT_STYLES = {'aas': 'aastex', 'aas-psj': 'aastex', 'icarus-text': 'icarus'}
     REGEX_TOKENIZE_CITA = re.compile(r'^(.*)\(?(\d{4})\)?')
     REGEX_TOKENIZE_BIBLIO = re.compile(r'^(.*?)(\\?\s*\d+.*)')
 
@@ -46,19 +49,8 @@ class CSLFormat(Format):
 
         csl_style_fullpath = os.path.realpath(__file__ + "/../../cslstyles")
 
-        # load a CSL style (from the current directory)
-        # aastex-psj uses the aastex CSL file
-        if csl_style == 'aastex-psj':
-            bib_style = CitationStylesStyle(os.path.join(csl_style_fullpath + '/' + 'aastex'), validate=False)
-        else:
-            bib_style = CitationStylesStyle(os.path.join(csl_style_fullpath + '/' + csl_style), validate=False)
-
-        # Create the citaproc-py bibliography, passing it the:
-        # * CitationStylesStyle,
-        # * BibliographySource (CiteProcJSON in this case), and
-        # * a formatter (plain, html, or you can write a custom formatter)
-        # we are going to have CSL format everything using html and then format it as we need to match the
-        # classic output
+        style_file = 'aastex' if csl_style == 'aastex-psj' else self.TEXT_STYLES.get(csl_style, csl_style)
+        bib_style = CitationStylesStyle(os.path.join(csl_style_fullpath, style_file), validate=False)
         self.bibliography = CitationStylesBibliography(bib_style, bib_source, formatter.html)
 
         # Processing citations in a document needs to be done in two passes as for some
@@ -83,6 +75,20 @@ class CSLFormat(Format):
 
         :return:
         """
+        if self.csl_style in self.TEXT_STYLES:
+            for data in self.for_cls:
+                if self.csl_style == 'aas' and data['type'] not in ['book', 'dataset', 'software']:
+                    data.pop('title', None)
+                elif data.get('title'):
+                    title = mathml_to_plaintext(data['title'])
+                    data['title'] = re.sub(r'</?(?:sub|sup|i|b)>', '', title, flags=re.I)
+                if self.csl_style == 'icarus-text':
+                    # Icarus renders the page field, while CSLJson stores article IDs in number.
+                    data['page'] = data.get('page') or data.get('number', '')
+                else:
+                    data['container-title'] = self.get_pub_abbrev(data['bibstem']) or data['container-title']
+            return
+
         # for mnras we need abbreviation of the journal names
         # available from adsutils
         if (self.csl_style == 'mnras'):
@@ -95,7 +101,7 @@ class CSLFormat(Format):
             if self.journal_format == adsJournalFormat.macro or self.journal_format == adsJournalFormat.default:
                 journal_macros = dict([(k, v) for k, v in current_app.config['EXPORT_SERVICE_AASTEX_JOURNAL_MACRO']])
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = journal_macros.get(Format(None).get_bibstem(data['bibstem']), encode_laTex(data['container-title']))
@@ -105,7 +111,7 @@ class CSLFormat(Format):
                         data['DOI'] = encode_latex_doi(data['DOI'])
             elif self.journal_format == adsJournalFormat.abbreviated:
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = encode_laTex(Format(None).get_pub_abbrev(data['bibstem']))
@@ -115,7 +121,7 @@ class CSLFormat(Format):
                         data['DOI'] = encode_latex_doi(data['DOI'])
             elif self.journal_format == adsJournalFormat.full:
                 for data in self.for_cls:
-                    if self.csl_style == 'aastex':
+                    if self.csl_style == 'aastex' and data['type'] not in ['book', 'dataset', 'software']:
                         # regular aastex does not include the title
                         tmp = data.pop('title')
                     data['container-title'] = encode_laTex(data['container-title'])
@@ -175,7 +181,7 @@ class CSLFormat(Format):
         # in case more authors were available CSL would turn it into first author name et. al.
         # hence, from CSL we get something like Siltala, J. et al.\
         # but we need to turn it to Siltala, J., and 12 colleagues
-        if (self.csl_style == 'icarus'):
+        if self.csl_style in ('icarus', 'icarus-text'):
             if (' et al.' in author):
                 for data in self.for_cls:
                     if (data['locator'] == bibcode):
@@ -236,6 +242,21 @@ class CSLFormat(Format):
         :param index:
         :return:
         """
+        if self.csl_style in ('aas', 'aas-psj', 'aastex', 'aastex-psj'):
+            # The CSL year suffix leaves a dangling comma when the publication group is empty.
+            biblio = re.sub(r'(?<=\d{4}),\s*\.(?=\s*(?:doi:|$))', '.', biblio)
+
+        if self.csl_style in self.TEXT_STYLES and self.export_format == adsFormatter.unicode:
+            biblio = unescape(biblio)
+        if self.csl_style == 'icarus-text':
+            author, _, rest = biblio.partition('\\ ')
+            author, rest = self.__update_author_etal(author, rest, bibcode)
+            return (author + ' ' + rest.replace('\\ ', ' ')).strip()
+
+        if self.csl_style in self.TEXT_STYLES:
+            # The shared AASTeX layout inserts a TeX space after the authors.
+            return biblio.replace('\\ ', ' ', 1).replace('. doi:', ', doi:', 1).rstrip()
+
         # these are text formats and do not need citation specified specifically like the latex formats
         if self.csl_style in ['apsj', 'ieee', 'agu', 'gsa', 'ams']:
             cita_author, cita_year = '', ''
@@ -286,7 +307,7 @@ class CSLFormat(Format):
         references = []
         if (export_organizer == adsOrganizer.plain):
             num_docs = 0
-            if (self.export_format == adsFormatter.unicode) or (self.export_format == adsFormatter.latex):
+            if self.export_format in (adsFormatter.unicode, adsFormatter.html, adsFormatter.latex):
                 num_docs = len(self.bibcode_list)
                 for cita, item, bibcode, i in zip(self.citation_item, self.bibliography.bibliography(), self.bibcode_list, range(len(self.bibcode_list))):
                     references.append(self.__format_output(str(self.bibliography.cite(cita, '')), str(item), bibcode, i+1))

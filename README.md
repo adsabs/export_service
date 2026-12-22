@@ -119,6 +119,12 @@ Note that for the endpoints `/aastex` there is an optional parameter `journalfor
 
 
 ###### 4. For the following Citation Style Language Format endpoints output is in text format:
+* **/aas** *AAS references without article titles*
+* **/aas-psj** *AAS references with article titles when available*
+
+Both use abbreviated journal names and Unicode text. For `/csl`, use style `aas` or `aas-psj` with format `1`.
+
+* **/icarus-text** *Icarus references with titles and full journal names in Unicode. Use `icarus-text` with format `1` on `/csl`. The existing `/icarus` endpoint returns LaTeX.*
 * **/apsj** *APS Journals format*
 * **/ieee** *IEEE format*
 * **/agu** *AGU Journals format*

@@ -171,6 +171,45 @@ class TestExports(TestCase):
         assert(xml_export == xmlTest.data_jats_one_record)
 
 
+    def test_aas(self):
+        """ test csl format aas """
+
+        # format the stubdata using the code
+        csl_export = CSLFormat(CSLJson(solrdata.data).get(), 'aas', adsFormatter.unicode).get(export_organizer=adsOrganizer.plain, output_format=adsOutputFormat.classic)
+        # now compare it with an already formatted data that we know is correct
+        assert (csl_export == cslTest.data_AAS)
+
+    def test_aas_psj(self):
+        """ test csl format aas-psj """
+
+        # format the stubdata using the code
+        csl_export = CSLFormat(CSLJson(solrdata.data).get(), 'aas-psj', adsFormatter.unicode).get(export_organizer=adsOrganizer.plain, output_format=adsOutputFormat.classic)
+        # now compare it with an already formatted data that we know is correct
+        assert (csl_export == cslTest.data_AAS_PSJ)
+
+    def test_icarus_text(self):
+        """ test csl format icarus-text """
+
+        # format the stubdata using the code
+        csl_export = CSLFormat(CSLJson(solrdata.data).get(), 'icarus-text', adsFormatter.unicode).get(export_organizer=adsOrganizer.plain, output_format=adsOutputFormat.classic)
+        # now compare it with an already formatted data that we know is correct
+        assert (csl_export == cslTest.data_Icarus_text)
+
+    def test_aas_missing_book_title(self):
+        """An empty publication group should leave just one separator after the year."""
+        book = next(item for item in CSLJson(solrdata.data).get() if item['locator'] == '1995anda.book.....N')
+        for style in ('aas', 'aas-psj', 'aastex', 'aastex-psj'):
+            latex = style in ('aastex', 'aastex-psj')
+            output = adsFormatter.latex if latex else adsFormatter.unicode
+            for doi in ('', 'doi:10.1234/test'):
+                with self.subTest(style=style, doi=doi):
+                    record = dict(book, title='', DOI=doi)
+                    result = CSLFormat([record], style, output).get(adsOrganizer.plain, adsOutputFormat.classic)
+                    suffix = '.'
+                    if doi:
+                        suffix = ('. ' if latex else ', ') + doi
+                    assert result['export'].rstrip().endswith('1995' + suffix)
+
     def test_aastex(self):
         """ test csl format aastex """
 
@@ -363,7 +402,7 @@ class TestExports(TestCase):
 
         export_format = adsFormatter.unicode
         journal_macro = 1
-        for csl_style in ['aastex','icarus','mnras', 'soph', 'aspc', 'apsj', 'aasj', 'ieee', 'agu', 'gsa', 'ams']:
+        for csl_style in ['aas', 'aas-psj', 'icarus-text', 'aastex','icarus','mnras', 'soph', 'aspc', 'apsj', 'aasj', 'ieee', 'agu', 'gsa', 'ams']:
             response = views.return_csl_format_export(solrdata.data, csl_style, export_format, journal_macro, adsOutputFormat.classic)
             assert(response._status_code == 200)
             assert(response.json['msg'] == "Retrieved 24 abstracts, starting with number 1.")
@@ -374,7 +413,7 @@ class TestExports(TestCase):
 
         export_format = adsFormatter.unicode
         journal_macro = 1
-        for csl_style in ['aastex','icarus','mnras', 'soph', 'aspc', 'apsj', 'aasj', 'ieee', 'agu', 'gsa', 'ams']:
+        for csl_style in ['aas', 'aas-psj', 'icarus-text', 'aastex','icarus','mnras', 'soph', 'aspc', 'apsj', 'aasj', 'ieee', 'agu', 'gsa', 'ams']:
             response = views.return_csl_format_export(None, csl_style, export_format, journal_macro, adsOutputFormat.classic)
             assert(response._status_code == 404)
 
@@ -507,7 +546,8 @@ class TestExports(TestCase):
                           views.votable_format_export_get, views.rss_format_export_get,
                           views.csl_ieee_format_export_get, views.csl_aspc_format_export_get,
                           views.csl_aasj_format_export_get, views.csl_apsj_format_export_get,
-                          views.csl_agu_format_export_get, views.csl_gsa_format_export_get, views.csl_ams_format_export_get]
+                          views.csl_aas_format_export_get, views.csl_aas_psj_format_export_get,
+                          views.csl_icarus_text_format_export_get, views.csl_agu_format_export_get, views.csl_gsa_format_export_get, views.csl_ams_format_export_get]
         bibcode = self.app.config['EXPORT_SERVICE_TEST_BIBCODE_GET']
         for f in function_names:
             if f == views.rss_format_export_get:
@@ -522,7 +562,7 @@ class TestExports(TestCase):
 
         endpoints = ['/bibtex', '/bibtexabs', '/ads', '/endnote', '/procite', '/ris', '/refworks', '/medlars',
                      '/dcxml', '/refxml', '/refabsxml', '/jatsxml', '/aastex', '/icarus', '/mnras', '/soph',
-                     '/aspc', '/apsj', '/aasj', '/ieee', '/agu', '/gsa', '/ams',
+                     '/aas', '/aas-psj', '/icarus-text', '/aspc', '/apsj', '/aasj', '/ieee', '/agu', '/gsa', '/ams',
                      '/custom', '/csl', '/votable', '/rss']
 
         payload_base = {'bibcode': self.app.config['EXPORT_SERVICE_TEST_BIBCODE_GET']}
@@ -539,12 +579,28 @@ class TestExports(TestCase):
             assert (response._status_code == 200)
 
 
+    def test_csl_individual_references(self):
+        """Check individual references against the classic CSL fixtures."""
+        for style, expected in [('aas', cslTest.data_AAS), ('aas-psj', cslTest.data_AAS_PSJ),
+                                ('icarus-text', cslTest.data_Icarus_text)]:
+            payload = {'bibcode': self.app.config['EXPORT_SERVICE_TEST_BIBCODE_GET'],
+                       'style': style, 'format': '1', 'outputformat': 2}
+            response = self.client.post('/csl', data=json.dumps(payload))
+            assert (response.status_code == 200)
+            bibcodes = [doc['bibcode'] for doc in solrdata.data['response']['docs']]
+            assert ([doc['bibcode'] for doc in response.json['docs']] == bibcodes)
+            assert ([doc['reference'] for doc in response.json['docs']] == expected['export'].splitlines())
+            payload['format'] = 2
+            response = self.client.post('/csl', data=json.dumps(payload))
+            assert (response.json['num_docs'] == 24)
+            assert (response.json['docs'][1]['reference'] == expected['export'].splitlines()[1].replace('&', '&amp;'))
+
     def test_posts_endpoint_payload_except(self):
         """ test the post endpoints when there is no payload """
 
         endpoints = ['/bibtex', '/bibtexabs', '/ads', '/endnote', '/procite', '/ris', '/refworks', '/medlars',
                      '/dcxml', '/refxml', '/refabsxml', '/jatsxml', '/aastex', '/icarus', '/mnras', '/soph',
-                     '/aspc', '/apsj', '/aasj', '/ieee', '/agu', '/gsa', '/ams',
+                     '/aas', '/aas-psj', '/icarus-text', '/aspc', '/apsj', '/aasj', '/ieee', '/agu', '/gsa', '/ams',
                      '/custom', '/csl', '/votable', '/rss']
 
         for ep in endpoints:
@@ -759,8 +815,11 @@ class TestExports(TestCase):
         """ test bibcodes that have no volume and page but doi for all CSLFormat formats """
 
         csl_export_output = {
+            'aas': 'Aharon, P. 2005, GML...tmp, doi:10.1007/s00367-005-0006-y\n',
+            'aas-psj': 'Aharon, P. 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico, GML...tmp, doi:10.1007/s00367-005-0006-y\n',
             'aastex': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A} Aharon, P.\\ 2005, Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
             'aastex-psj': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A} Aharon, P.\\ 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico, Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
+            'icarus-text': 'Aharon, P. 2005. Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico. Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
             'icarus': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A} Aharon, P.\\ 2005.\\ Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico.\\ Geo-Marine Letters. doi:10.1007/s00367-005-0006-y\n',
             'mnras': u'\\bibitem[\\protect\\citeauthoryear{Aharon}{2005}]{2005GML...tmp....1A} Aharon P., 2005, GML...tmp. doi:10.1007/s00367-005-0006-y\n',
             'soph': u'\\bibitem[Aharon(2005)]{2005GML...tmp....1A}Aharon, P.: 2005, {\\it Geo-Marine Letters}. doi:10.1007/s00367-005-0006-y.\n',
@@ -772,7 +831,7 @@ class TestExports(TestCase):
             'gsa': u'Aharon, P., 2005, Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico: Geo-Marine Letters,, doi:10.1007/s00367-005-0006-y.\n',
             'ams': u'Aharon, P., 2005: Catastrophic flood outbursts in mid-continent left imprints in the Gulf of Mexico <i>Geo-Marine Letters</i>, https://doi.org/10.1007/s00367-005-0006-y.\n',
         }
-        cls_default_formats = [adsFormatter.latex] * 6 + [adsFormatter.unicode] * 5
+        cls_default_formats = [adsFormatter.latex] * 6 + [adsFormatter.unicode] * 8
 
         for style, format in zip(adsCSLStyle.ads_CLS, cls_default_formats):
             csl_export = CSLFormat(CSLJson(solrdata.data_7).get(), style, format).get(export_organizer=adsOrganizer.plain, output_format=adsOutputFormat.classic).get('export', '')
@@ -783,8 +842,11 @@ class TestExports(TestCase):
         """ test doi that is encoded properly """
 
         csl_export_output = {
+            'aas': 'Greisen, E. W. 2003, ASSL, 285, 109, doi:10.1007/0-306-48080-8_7\n',
+            'aas-psj': 'Greisen, E. W. 2003, AIPS, the VLA, and the VLBA, ASSL, 285, 109, doi:10.1007/0-306-48080-8_7\n',
             'aastex': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G} Greisen, E.~W.\\ 2003, Information Handling in Astronomy - Historical Vistas, 285, 109. doi:10.1007/0-306-48080-8\_7\n',
             'aastex-psj': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G} Greisen, E.~W.\\ 2003, AIPS, the VLA, and the VLBA, Information Handling in Astronomy - Historical Vistas, 285, 109. doi:10.1007/0-306-48080-8\_7\n',
+            'icarus-text': 'Greisen, E. W. 2003. AIPS, the VLA, and the VLBA. Information Handling in Astronomy - Historical Vistas 109. doi:10.1007/0-306-48080-8_7\n',
             'icarus': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G} Greisen, E.~W.\\ 2003.\\ AIPS, the VLA, and the VLBA.\\ Information Handling in Astronomy - Historical Vistas 109. doi:10.1007/0-306-48080-8\\_7\n',
             'mnras': u'\\bibitem[\\protect\\citeauthoryear{Greisen}{2003}]{2003ASSL..285..109G} Greisen E.~W., 2003, ASSL, 285, 109. doi:10.1007/0-306-48080-8\\_7\n',
             'soph': u'\\bibitem[Greisen(2003)]{2003ASSL..285..109G}Greisen, E.W.: 2003, {\\it Information Handling in Astronomy - Historical Vistas}, 109. doi:10.1007/0-306-48080-8\\_7.\n',
@@ -796,7 +858,7 @@ class TestExports(TestCase):
             'gsa': u'Greisen, E.W., 2003, AIPS, the VLA, and the VLBA, <i>in</i> Heck, A. ed., Information Handling in Astronomy - Historical Vistas, doi:10.1007/0-306-48080-8_7.\n',
             'ams': u'Greisen, E. W., 2003: AIPS, the VLA, and the VLBA. <i>Information Handling in Astronomy - Historical Vistas</i>, A. Heck, Ed., Vol. 285 of, p. 109, https://doi.org/10.1007/0-306-48080-8_7.\n',
         }
-        cls_default_formats = [adsFormatter.latex] * 6 + [adsFormatter.unicode] * 5
+        cls_default_formats = [adsFormatter.latex] * 6 + [adsFormatter.unicode] * 8
         for style, format in zip(adsCSLStyle.ads_CLS, cls_default_formats):
             csl_export = CSLFormat(CSLJson(solrdata.data_10).get(), style, format).get(export_organizer=adsOrganizer.plain, output_format=adsOutputFormat.classic).get('export', '')
             assert (csl_export == csl_export_output[style])
