@@ -46,7 +46,7 @@ class CustomFormat(Format):
             (?:\d+|\*)?                                              # width
             (?:\.(?:\d+|\*))?                                        # precision
             (?:\^)?
-            [px]{0,2}[AaBbCcDdEeFfGgHhiIJjKkLlMmNnOopPQqrRSTUuVWXxY] # type
+            [px]{0,2}[AaBbCcDdEeFfGgHhiIJjKkLlMmNnOopPQqrRsSTUuVWXxY] # type
             )
         )''', flags=re.X
     )
@@ -82,23 +82,10 @@ class CustomFormat(Format):
         
         :return: 
         """
-        solr_fields = ''
-        for element in self.parsed_spec:
-            if element[2] not in solr_fields:
-                solr_fields += element[2] + ','
-        # make sure we always bring back the bibcode
-        # note that if at some point we allow alternative bibcode to be part
-        # of custom formating this line fails, but until then we should be OK
-        if 'bibcode' not in solr_fields:
-            solr_fields += 'bibcode,'
-        # the same as bibstem
-        if 'bibstem' not in solr_fields:
-            solr_fields += 'bibstem,'
-        # num_citations is not available by itself in solr, it is part of `[citations]`
-        if 'num_citations' in solr_fields:
-            solr_fields = solr_fields.replace('num_citations', '[citations]')
-        # don't need the last comma
-        return solr_fields[:-len(',')]
+        fields = [element[2] for element in self.parsed_spec]
+        fields.extend(['bibcode', 'bibstem', 'scix_id', 'alternate_bibcode', 'identifier'])
+        # num_citations is part of the compound [citations] field.
+        return ','.join(dict.fromkeys(fields)).replace('num_citations', '[citations]')
 
 
     def __get_linefeed(self):
@@ -197,6 +184,7 @@ class CustomFormat(Format):
             'q': 'pub',
             'r': 'num_references',
             'R': 'bibcode',
+            's': 'scix_id',
             'S': 'issue',
             'T': 'title',
             'U': 'url',
@@ -208,7 +196,7 @@ class CustomFormat(Format):
             'xe': 'pubnote',
             'Y': 'year'
         }
-        specifier = ''.join(re.findall(r'([AaBbCcDdEeFfGgHhiIJjKkLlMmNnOopPQqrRSTUuVWXxY]{1,2})', specifier))
+        specifier = ''.join(re.findall(r'([AaBbCcDdEeFfGgHhiIJjKkLlMmNnOopPQqrRsSTUuVWXxY]{1,2})', specifier))
         return fieldDict.get(specifier, '')
 
 
@@ -334,20 +322,11 @@ class CustomFormat(Format):
         return strftime(date_time, formats[date_format])
 
 
-    def __format_url(self, bibcode, url_format):
-        """
-
-        :param bibcode:
-        :param url_format:
-        :return:
-        """
-        # U: has form: <a href="url">bibcode</a>
-        # u: has the form: url/bibcode
-        formats = {'U': u'<a href="{}/{}">{}</a>', 'u': u'{}/{}'}
-        path = current_app.config['EXPORT_SERVICE_FROM_BBB_URL']
-        if (len(bibcode) > 0):
-            return formats[url_format].format(path, bibcode, bibcode)
-        return ''
+    def __format_url(self, a_doc, url_format):
+        url = self.record_url(a_doc)
+        if url and url_format == 'U':
+            return u'<a href="{}">{}</a>'.format(url, self.display_id(a_doc))
+        return url
 
 
     def __format_line_wrapped(self, text, index):
@@ -850,9 +829,9 @@ class CustomFormat(Format):
             elif (field[2] == 'keyword'):
                 result = self.__add_in(result, field, self.__get_keywords(a_doc))
             elif (field[2] == 'url'):
-                result = self.__add_in(result, field, self.__format_url(a_doc.get('bibcode', ''), field[1][-1]))
-            elif field[2] in ['abstract', 'copyright', 'bibcode', 'volume', 'year', 'issue', 'publisher']:
-                result = self.__add_in(result, field, a_doc.get(field[2], ''))
+                result = self.__add_in(result, field, self.__format_url(a_doc, field[1][-1]))
+            elif field[2] in ['abstract', 'copyright', 'bibcode', 'scix_id', 'volume', 'year', 'issue', 'publisher']:
+                result = self.__add_in(result, field, a_doc.get(field[2]) or '')
             elif field[2] in ['pub', 'pub_raw']:
                 result = self.__add_in(result, field, self.__get_publication(field[1], a_doc))
             elif field[2] in ['num_citations', 'num_references', 'page_count']:
@@ -872,11 +851,11 @@ class CustomFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         if (self.status == 0):
             num_docs = self.get_num_docs()
             for index in range(num_docs):
                 # if there was any %% that was replaced by the placeholder change it here before adding to references
                 references.append(self.REGEX_LITERAL_PLACE_HOLDER.sub('%', self.__get_doc(index)))
-                bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
-        return self.formatted_export(output_format, num_docs, references, bibcodes, self.line_feed, self.header, self.footer)
+                records.append(self.from_solr['response'].get('docs')[index])
+        return self.formatted_export(output_format, num_docs, references, records, self.line_feed, self.header, self.footer)

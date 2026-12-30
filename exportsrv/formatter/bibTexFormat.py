@@ -35,7 +35,7 @@ class BibTexFormat(Format):
             %                   # literal "%"
             (?:                 # first option
             (?:\d+|\*)?         # width
-            [HqRXY]             # type
+            [HqRsXY]             # type
             )
         )''', flags=re.X
     )
@@ -70,10 +70,11 @@ class BibTexFormat(Format):
             'H': 'author',
             'q': 'pub',
             'R': 'bibcode',
+            's': 'scix_id',
             'X': 'eprintid',
             'Y': 'year'
         }
-        specifier = ''.join(re.findall(r'([HqRXY])', specifier))
+        specifier = ''.join(re.findall(r'([HqRsXY])', specifier))
         return fieldDict.get(specifier, '')
 
 
@@ -449,16 +450,16 @@ class BibTexFormat(Format):
                 key = key.replace(field[1], unidecode(authors))
             elif (field[2] == 'year'):
                 key = key.replace(field[1], a_doc.get('year', ''))
-            elif (field[2] == 'bibcode'):
-                key = key.replace(field[1], a_doc.get('bibcode', ''))
+            elif field[2] in ('bibcode', 'scix_id'):
+                key = key.replace(field[1], a_doc.get(field[2]) or '')
             elif (field[2] == 'pub'):
                 key = key.replace(field[1], self.get_bibstem(a_doc.get('bibstem', '')))
             elif (field[2] == 'eprintid'):
                 key = key.replace(field[1], get_eprint(a_doc))
         key = key.replace(' ', '')
-        # if no values in the key, return the default, bibcode
+        # if no values in the key, use the default citation key
         if len(key) == 0:
-            key = a_doc.get('bibcode', '')
+            key = self.display_id(a_doc)
         return key
 
 
@@ -530,7 +531,7 @@ class BibTexFormat(Format):
             elif (field == 'page_range'):
                 text += self.__add_in(fields[field], self.__add_page(a_doc), format_style_bracket)
             elif (field == 'bibcode'):
-                text += self.__add_in(fields[field], current_app.config['EXPORT_SERVICE_FROM_BBB_URL'] + '/' + a_doc.get(field, ''), format_style_bracket)
+                text += self.__add_in(fields[field], self.record_url(a_doc), format_style_bracket)
             elif (field == 'adsnotes'):
                 text += self.__add_in(fields[field], current_app.config['EXPORT_SERVICE_ADS_NOTES'], format_style_bracket)
             elif (field == 'eprintid'):
@@ -582,12 +583,12 @@ class BibTexFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         if (self.status == 0):
             num_docs = self.get_num_docs()
             if self.enumeration:
                 self.__enumerate_keys()
             for index in range(num_docs):
                 references.append(self.__get_doc(index, include_abs, max_author, author_cutoff, journal_format))
-                bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
-        return self.formatted_export(output_format, num_docs, references, bibcodes, '\n\n')
+                records.append(self.from_solr['response'].get('docs')[index])
+        return self.formatted_export(output_format, num_docs, references, records, '\n\n')

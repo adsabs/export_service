@@ -2,6 +2,7 @@
 
 from flask_testing import TestCase
 import unittest
+from copy import deepcopy
 from requests import exceptions
 
 import json
@@ -9,6 +10,7 @@ import mock
 
 import exportsrv.app as app
 from exportsrv.utils import get_solr_data
+from exportsrv.identifiers import IdentifierError
 from exportsrv.tests.unittests.stubdata import solrdata
 
 class TestSolrData(TestCase):
@@ -25,7 +27,7 @@ class TestSolrData(TestCase):
         # the mock is for solr call query, with 10 bibcodes
         with mock.patch.object(self.current_app.client, 'get') as get_mock:
             get_mock.return_value = mock_response = mock.Mock()
-            mock_response.json.return_value = solrdata.data_6
+            mock_response.json.return_value = deepcopy(solrdata.data_6)
             mock_response.status_code = 200
             bibcodes = ["2020AAS...23528705A", "2019EPSC...13.1911A", "2019AAS...23338108A", "2019AAS...23320704A",
                         "2018EPJWC.18608001A", "2018AAS...23221409A", "2018AAS...23136217A", "2018AAS...23130709A",
@@ -41,7 +43,7 @@ class TestSolrData(TestCase):
         # the mock is for solr call bigquery, with 24 bibcodes
         with mock.patch.object(self.current_app.client, 'post') as post_mock:
             post_mock.return_value = mock_response = mock.Mock()
-            mock_response.json.return_value = solrdata.data
+            mock_response.json.return_value = deepcopy(solrdata.data)
             mock_response.status_code = 200
             bibcodes = ["2018Wthr...73Q..35.", "2018TDM.....5a0201F", "2018Spin....877001P", "2018SAAS...38.....D",
                         "2018PhRvL.120b9901P", "2017PhDT........14C", "2017nova.pres.2388K", "2017CBET.4403....2G",
@@ -79,7 +81,7 @@ class TestSolrData(TestCase):
         # with status code 200
         with mock.patch.object(self.current_app.client, 'get') as get_mock:
             get_mock.return_value = mock_response = mock.Mock()
-            mock_response.json.return_value = solrdata.data_6
+            mock_response.json.return_value = deepcopy(solrdata.data_6)
             mock_response.status_code = 200
             solr_data = get_solr_data(bibcodes=bibcodes, fields='bibcode,author,year,pub,bibstem',
                                       sort=self.current_app.config['EXPORT_SERVICE_NO_SORT_SOLR'])
@@ -90,10 +92,24 @@ class TestSolrData(TestCase):
         with mock.patch.object(self.current_app.client, 'get') as get_mock:
             get_mock.return_value = mock_response = mock.Mock()
             mock_response.status_code = 203
-            mock_response.json.return_value = solrdata.data_6
+            mock_response.json.return_value = deepcopy(solrdata.data_6)
             solr_data = get_solr_data(bibcodes=bibcodes, fields='bibcode,author,year,pub,bibstem',
                                       sort=self.current_app.config['EXPORT_SERVICE_NO_SORT_SOLR'])
             self.assertEqual(len(solr_data['response']['docs']), len(bibcodes))
+
+    def test_search_validation_without_scix_id(self):
+        with mock.patch.object(self.current_app.client, 'get') as get_mock:
+            data = deepcopy(solrdata.data_6)
+            data['responseHeader']['partialResults'] = True
+            get_mock.return_value.json.return_value = data
+            with self.assertRaises(IdentifierError) as error:
+                get_solr_data(['2020AAS...23528705A'], fields='bibcode', sort='')
+            self.assertEqual(error.exception.status, 502)
+
+            get_mock.side_effect = exceptions.RequestException()
+            with self.assertRaises(IdentifierError) as error:
+                get_solr_data(['2020AAS...23528705A'], fields='bibcode', sort='', raise_on_error=True)
+            self.assertEqual(error.exception.status, 502)
 
     def test_switch_to_canonical_affilation(self):
         """

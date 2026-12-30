@@ -144,8 +144,8 @@ class XMLFormat(Format):
         :param parent:
         :return:
         """
-        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{bibcode}/{link_type}'
-        bibcode = a_doc.get('bibcode', '')
+        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{identifier}/{link_type}'
+        identifier = self.display_id(a_doc)
 
         link_dict = OrderedDict([
             ('TOC', ['TOC', 'Table of Contents']),
@@ -154,7 +154,7 @@ class XMLFormat(Format):
         for link in link_dict:
             if link in a_doc.get('property', ''):
                 self.__add_doc_a_link(parent=parent, link_type=link_dict[link][0], link_name=link_dict[link][1],
-                                      link_url=link_url_format.format(bibcode=bibcode, link_type=link.lower()))
+                                      link_url=link_url_format.format(identifier=identifier, link_type=link.lower()))
 
 
     def __add_doc_links_esource(self, a_doc, parent):
@@ -165,8 +165,8 @@ class XMLFormat(Format):
         :param parent:
         :return:
         """
-        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{bibcode}/{link_type}'
-        bibcode = a_doc.get('bibcode', '')
+        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{identifier}/{link_type}'
+        identifier = self.display_id(a_doc)
 
         link_dict = OrderedDict([
             # (link type:[name, access])
@@ -182,7 +182,7 @@ class XMLFormat(Format):
         for link in link_dict:
             if link.upper() in a_doc.get('esources', ''):
                 self.__add_doc_a_link(parent=parent, link_type=link.upper(), link_name=link_dict[link][0],
-                                      link_url=link_url_format.format(bibcode=bibcode, link_type=link.upper()),
+                                      link_url=link_url_format.format(identifier=identifier, link_type=link.upper()),
                                       access='open' if link_dict[link][1].upper() in a_doc.get('property', '') else '')
 
 
@@ -194,8 +194,8 @@ class XMLFormat(Format):
         :param parent:
         :return:
         """
-        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{bibcode}/{link_type}'
-        bibcode = a_doc.get('bibcode', '')
+        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{identifier}/{link_type}'
+        identifier = self.display_id(a_doc)
         link_dict = OrderedDict([
                         ('ARI', 'Astronomisches Rechen-Institut'),
                         ('SIMBAD', 'SIMBAD Database at the CDS'),
@@ -245,7 +245,7 @@ class XMLFormat(Format):
         for link in link_dict:
             if link in data_dict.keys():
                 self.__add_doc_a_link(parent=parent, link_type=link, link_name=link_dict[link],
-                                      link_url=link_url_format.format(bibcode=bibcode, link_type=link),
+                                      link_url=link_url_format.format(identifier=identifier, link_type=link),
                                       count=str(data_dict[link]))
 
 
@@ -257,8 +257,8 @@ class XMLFormat(Format):
         :param parent:
         :return:
         """
-        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{bibcode}/{link_type}'
-        bibcode = a_doc.get('bibcode', '')
+        link_url_format = current_app.config['EXPORT_SERVICE_RESOLVE_URL'] + '/{identifier}/{link_type}'
+        identifier = self.display_id(a_doc)
         link_dict =  OrderedDict([
                         #(link type:[include if, name, has count])
                         ('abstract', [len(a_doc.get('abstract', '')), 'abstract', False]),
@@ -269,7 +269,7 @@ class XMLFormat(Format):
         for link in link_dict:
             if (link_dict[link][0] > 0):
                 self.__add_doc_a_link(parent=parent, link_type=link, link_name=link_dict[link][1],
-                                      link_url=link_url_format.format(bibcode=bibcode, link_type=link),
+                                      link_url=link_url_format.format(identifier=identifier, link_type=link),
                                       count=str(link_dict[link][0]) if link_dict[link][2] else '')
 
         self.__add_doc_links_property(a_doc, parent)
@@ -478,7 +478,9 @@ class XMLFormat(Format):
         fields = self.__get_fields(self.EXPORT_FORMAT_DUBLIN_XML)
         record = ET.Element("record")
         for field in fields:
-            if field in ['bibcode', 'copyright']:
+            if field == 'bibcode':
+                self.__add_in(record, fields[field], self.display_id(a_doc))
+            elif field == 'copyright':
                 self.__add_in(record, fields[field], a_doc.get(field, ''))
             elif (field == 'title'):
                 self.__add_in(record, fields[field], mathml_to_plaintext(''.join(a_doc.get(field, ''))))
@@ -491,7 +493,7 @@ class XMLFormat(Format):
             elif (field == 'keyword'):
                 self.__add_keywords(a_doc, record, self.EXPORT_FORMAT_DUBLIN_XML)
             elif (field == 'url'):
-                self.__add_in(record, fields[field], current_app.config.get('EXPORT_SERVICE_FROM_BBB_URL') + '/' + a_doc.get('bibcode', ''))
+                self.__add_in(record, fields[field], self.record_url(a_doc))
             elif (field == 'abstract'):
                 self.__add_in(record, fields[field], self.__format_line_wrapped(mathml_to_plaintext(a_doc.get(field, ''))))
             elif (field == 'doi'):
@@ -522,7 +524,10 @@ class XMLFormat(Format):
                 record.set('article', 'true')
             record.set('type', a_doc.get('doctype', ''))
         for field in fields:
-            if field in ['bibcode', 'pub', 'volume', 'copyright']:
+            if field == 'bibcode':
+                tag = 'bibcode' if a_doc.get('bibcode') else 'scix_id'
+                self.__add_in(record, tag, self.display_id(a_doc))
+            elif field in ['pub', 'volume', 'copyright']:
                 self.__add_in(record, fields[field], a_doc.get(field, ''))
             elif field in ['title', 'doi']:
                 self.__add_in(record, fields[field], mathml_to_plaintext(''.join(a_doc.get(field, ''))))
@@ -539,7 +544,7 @@ class XMLFormat(Format):
             elif (field == 'keyword'):
                 self.__add_keywords(a_doc, record, xml_export_format)
             elif (field == 'url'):
-                self.__add_in(record, fields[field], current_app.config.get('EXPORT_SERVICE_FROM_BBB_URL') + '/' + a_doc.get('bibcode', ''))
+                self.__add_in(record, fields[field], self.record_url(a_doc))
             elif (field == 'num_citations'):
                 self.__add_in(record, fields[field], self.__get_citation(int(a_doc.get(field, 0)), xml_export_format))
             elif (field == 'abstract'):
@@ -689,7 +694,7 @@ class XMLFormat(Format):
                 front_section = ET.SubElement(article, fields[field])
             elif (field == 'journal-meta_tag'):
                 journal_meta_section = ET.SubElement(front_section, fields[field])
-            elif (field == 'bibstem'):
+            elif field == 'bibstem' and a_doc.get('bibstem'):
                 ET.SubElement(journal_meta_section, fields[field], {"journal-id-type":"publisher"}).text = a_doc.get(field, '')[0]
             elif (field == 'issn'):
                 self.__add_in(journal_meta_section, fields[field], '; '.join(a_doc.get(field, '')))
@@ -700,7 +705,8 @@ class XMLFormat(Format):
             elif (field == 'article-meta_tag'):
                 article_meta_section = ET.SubElement(front_section, fields[field])
             elif (field == 'bibcode'):
-                ET.SubElement(article_meta_section, fields[field], {"pub-id-type": "archive"}).text = a_doc.get(field, '')
+                id_type = 'archive' if a_doc.get('bibcode') else 'scix'
+                ET.SubElement(article_meta_section, fields[field], {'pub-id-type': id_type}).text = self.display_id(a_doc)
             elif (field == 'doi'):
                 if a_doc.get(field, ''):
                     ET.SubElement(article_meta_section, fields[field], {"pub-id-type": "doi"}).text = '; '.join(a_doc.get(field, ''))
@@ -737,7 +743,7 @@ class XMLFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         if (self.status == 0):
             num_docs = self.get_num_docs()
             # from Alberto:
@@ -745,27 +751,27 @@ class XMLFormat(Format):
             # when multiple records are output, we can keep the <records> element in there as the third line in the output
             if xml_export_format == self.EXPORT_FORMAT_JATS_XML and num_docs == 1:
                 references.append(self.__add_specific_header_jats_xml(self.__to_string(self.__get_doc_jats_xml(0))))
-                bibcodes.append(self.from_solr['response'].get('docs')[0]['bibcode'])
-                return self.formatted_export(output_format, num_docs, references, bibcodes, '')
+                records.append(self.from_solr['response'].get('docs')[0])
+                return self.formatted_export(output_format, num_docs, references, records, '')
             else:
                 outer_structure = self.__get_outer_structure(xml_export_format, num_docs)
 
                 if (xml_export_format == self.EXPORT_FORMAT_REF_XML) or (xml_export_format == self.EXPORT_FORMAT_REF_ABS_XML):
                     for index in range(num_docs):
                         references.append(self.__to_string(self.__get_doc_reference_xml(index, xml_export_format), False) + '\n\n')
-                        bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
+                        records.append(self.from_solr['response'].get('docs')[index])
                 elif (xml_export_format == self.EXPORT_FORMAT_DUBLIN_XML):
                     for index in range(num_docs):
                         references.append(self.__to_string(self.__get_doc_dublin_xml(index), False) + '\n\n')
-                        bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
+                        records.append(self.from_solr['response'].get('docs')[index])
                 elif (xml_export_format == self.EXPORT_FORMAT_JATS_XML):
                     outer_structure = self.__add_specific_header_jats_xml(outer_structure)
                     for index in range(num_docs):
                         references.append(self.__to_string(self.__get_doc_jats_xml(index), False) + '\n')
-                        bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
+                        records.append(self.from_solr['response'].get('docs')[index])
                 header, footer = self.get_top_and_bottom_xml_references(outer_structure)
 
-        return self.formatted_export(output_format, num_docs, references, bibcodes, '', header, footer)
+        return self.formatted_export(output_format, num_docs, references, records, '', header, footer)
 
 
 

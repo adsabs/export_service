@@ -116,8 +116,10 @@ class CSLJson(Format):
         # and number contains eid
         data['number'] = eid
         data['type'] = self.__get_doc_type(a_doc.get('doctype', ''))
-        data['locator'] = a_doc.get('bibcode')
-        data['genre'] = str(a_doc.get('bibcode')[4:13]).strip('.')
+        if a_doc.get('bibcode'):
+            data['locator'] = a_doc['bibcode']
+        if a_doc.get('scix_id'):
+            data['scix_id'] = a_doc['scix_id']
         data['publisher'] = a_doc.get('publisher', '')
         # to fill the school field for thesis types
         if a_doc.get('doctype') in ['phdthesis', 'mastersthesis']:
@@ -143,7 +145,10 @@ class CSLJson(Format):
         if data['type'] == 'software':
             if len(data['DOI']) == 0 and len(eid) > 0:
                 data['DOI'] = eid
-        data['bibstem'] = a_doc.get('bibstem', [''])
+        data['bibstem'] = a_doc.get('bibstem') or ['']
+        genre = self.get_pub_abbrev(data['bibstem'], use_long=True)
+        if genre:
+            data['genre'] = genre
         return data
 
 

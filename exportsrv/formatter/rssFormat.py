@@ -86,7 +86,7 @@ class RSSFormat(Format):
             if (field == 'hybrid'):
                 self.__add_in(item, fields[field], self.__get_author_title(a_doc))
             elif (field == 'url'):
-                self.__add_in(item, fields[field], current_app.config.get('EXPORT_SERVICE_FROM_BBB_URL') + '/' + a_doc.get('bibcode', ''))
+                self.__add_in(item, fields[field], self.record_url(a_doc))
             elif (field == 'abstract'):
                 self.__add_in(item, fields[field], self.__format_line_wrapped(mathml_to_plaintext(a_doc.get(field, ''))))
         return item
@@ -138,7 +138,7 @@ class RSSFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         header = footer = ''
         if (self.status == 0):
             outer_structure = self.__get_outer_structure(link)
@@ -147,5 +147,5 @@ class RSSFormat(Format):
             num_docs = self.get_num_docs()
             for index in range(num_docs):
                 references.append(self.__to_string(self.__get_doc(index), False))
-                bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
-        return self.formatted_export(output_format, num_docs, references, bibcodes, '\n', header, footer)
+                records.append(self.from_solr['response'].get('docs')[index])
+        return self.formatted_export(output_format, num_docs, references, records, '\n', header, footer)

@@ -26,6 +26,60 @@ On your desktop run:
 
 ## API
 
+### Record identifiers
+
+Use the same GET path for a SciX ID, a current bibcode or a historical bibcode.
+For example, `/bibtex/scix:ABCD-2345-EFGH` requests a single record. The SciX
+IDs here are illustrative.
+
+POST accepts one list named `identifiers` or the legacy `bibcode` list. Both
+accept mixed batches. With form encoding, repeat the same parameter for each
+identifier. For example, a JSON request for individual references in input order
+looks like this.
+
+    {"identifiers":["scix:ABCD-2345-EFGH","2015ApJS..219...21Z"],"sort":"no sort","outputformat":2}
+
+SciX ID bodies and current and historical bibcodes are matched case-insensitively.
+Exports preserve the spelling returned by Search.
+Each record is exported once, even if several inputs refer to it. With
+`no sort`, the first occurrence determines its position. The default batch
+limit is 2,000 inputs. Split larger requests into smaller batches.
+
+Invalid lists and malformed SciX IDs return HTTP 400. No matches return 404.
+For partial matches, classic and individual responses include an `unresolved`
+list of inputs that did not resolve. Legacy string responses report the count
+in the `X-Unresolved-Count` header. Search failures, partial or inconsistent Search results, and missing or ambiguous canonical identity
+return 502. The target Search index must return `scix_id` for every record.
+
+Existing citation keys and record URLs retain the current bibcode when available.
+For records without one, default BibTeX and LaTeX keys and record URLs use the
+SciX ID. Use `%s` for the SciX ID in custom templates and BibTeX key formats.
+Custom `%R` is empty without a bibcode. In BibTeX, an empty generated key falls
+back to the default citation key.
+
+For records without a bibcode, reference XML uses `scix_id`, Dublin Core uses
+`dc:identifier`, and JATS uses an `article-id` with `pub-id-type="scix"`.
+VOTable retains the bibcode column and leaves missing cells empty. If any row
+lacks a bibcode the table appends a `scix_id` column for every row.
+
+### Search integration
+
+Small requests query `scix_id` for SciX IDs. Other inputs are searched across
+`bibcode`, `alternate_bibcode` and `identifier` because the current bibcode
+may be absent from the aliases. Above 100 inputs by default, one BigQuery
+CSV request uses the following header.
+
+| Inputs | First line |
+| --- | --- |
+| Bibcodes | `bibcode` |
+| SciX IDs | `scix_id` |
+| Mixed | `identifier` |
+
+Before deploying, verify historical alias and case handling for both search
+paths, confirm that the configured abstract and link gateway destinations
+resolve SciX IDs, and check XML and VOTable consumers. No database migration
+is required.
+
 ### POST a request:
 
 To get e.g. BibTeX for a set of records you do a POST request to the endpoint
@@ -49,7 +103,7 @@ Note that there is an optional parameter `sort` for sorting the records from sol
 
     curl -H "Authorization: Bearer <your API token>" -H "Content-Type: application/json" -X POST -d '{"bibcode":["2015ApJS..219...21Z", "2018AAS...23221409A"], "sort":"bibcode desc"}' https://api.adsabs.harvard.edu/v1/export/bibtex
 
-To return the records in the exact order of input bibcode list, set `sort` to `no sort`.
+To return distinct records in first-occurrence order, set `sort` to `no sort`.
 
 
 ###### 1. For the following endpoints output is in tagged format:
@@ -198,11 +252,12 @@ Example Response:
 
 The individual format separates records into distinct entries, allowing for more structured data handling.
 
-The individual format includes six fields:
+The individual format includes the following fields.
 
     num_docs: The number of documents retrieved.
     docs: A list of dictionaries, each containing:
-        bibcode: ADS identifier for the record
+        scix_id: Canonical SciX ID
+        bibcode: Current bibcode or null
         reference: The formatted reference for the record
     header: Content that appears before the data records. For XML formats, this includes metadata or structure before the data records tag (ie, <records>). For custom formats like CSV, this includes the header line, and any user-specified header.
     footer: Content that appears after the data records. For XML formats, this includes closing XML tags. For custom formats, this includes any user-specified footer.
@@ -212,8 +267,8 @@ Example Response:
     {
         "num_docs": 2,
         "docs": [
-            {"bibcode": "1980ApJS...44..137K", "reference": "Formatted Reference 1"},
-            {"bibcode": "1980ApJS...44..489B", "reference": "Formatted Reference 2"}
+            {"scix_id": "scix:ABCD-2345-EFGH", "bibcode": "1980ApJS...44..137K", "reference": "Formatted Reference 1"},
+            {"scix_id": "scix:6789-JKMN-PQRS", "bibcode": null, "reference": "Formatted Reference 2"}
         ],
         "header": "Custom header or XML top content",
         "footer": "Custom footer or XML bottom content"
@@ -230,4 +285,4 @@ By default, if `outputformat` is not specified, the service will use the classic
 
 ## Maintainers
 
-Golnaz, Edwin
+Kelly

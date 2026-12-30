@@ -98,12 +98,16 @@ class TestExportsCustomFormat(TestCase):
         custom_format = CustomFormat(custom_format=r'')
 
         # long format
-        assert(custom_format._CustomFormat__format_url('2018ApJS..236...24F', 'U') == '<a href="https://ui.adsabs.harvard.edu/abs/2018ApJS..236...24F">2018ApJS..236...24F</a>')
+        assert(custom_format._CustomFormat__format_url({'bibcode': '2018ApJS..236...24F'}, 'U') == '<a href="https://ui.adsabs.harvard.edu/abs/2018ApJS..236...24F">2018ApJS..236...24F</a>')
         # short format
-        assert(custom_format._CustomFormat__format_url('2018ApJS..236...24F', 'u') == 'https://ui.adsabs.harvard.edu/abs/2018ApJS..236...24F')
-        # no bibcode
-        assert(custom_format._CustomFormat__format_url('', 'U') == '')
-        assert(custom_format._CustomFormat__format_url('', 'u') == '')
+        assert(custom_format._CustomFormat__format_url({'bibcode': '2018ApJS..236...24F'}, 'u') == 'https://ui.adsabs.harvard.edu/abs/2018ApJS..236...24F')
+        doc = {'scix_id': 'scix:ABCD-2345-EFGH'}
+        url = 'https://ui.adsabs.harvard.edu/abs/scix:ABCD-2345-EFGH'
+        assert custom_format._CustomFormat__format_url(doc, 'u') == url
+        assert custom_format._CustomFormat__format_url(doc, 'U') == '<a href="{}">{}</a>'.format(url, doc['scix_id'])
+        # no identifier
+        assert(custom_format._CustomFormat__format_url({}, 'U') == '')
+        assert(custom_format._CustomFormat__format_url({}, 'u') == '')
 
 
     def test_get_affiliation_list(self):

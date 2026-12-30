@@ -1,5 +1,6 @@
 
 import re
+from flask import current_app
 from itertools import product, islice
 from string import ascii_uppercase
 
@@ -64,19 +65,20 @@ class Format:
         return [''.join(i) for i in islice(product(ascii_uppercase, repeat=2), 0, 26**2)] + \
                [''.join(i) for i in islice(product(ascii_uppercase, repeat=3), 0, length-(26**2))]
 
-    def get_pub_abbrev(self, bibstem):
+    def get_pub_abbrev(self, bibstem, use_long=False):
         """
 
         :param bibstem:
+        :param use_long: retain the long stem for CSL genre, including serial volumes
         :return:
         """
-        if len(bibstem) == 2:
+        if len(bibstem) == 2 and bibstem[1]:
             short, long = bibstem[0], bibstem[1]
-            if re.match(r'^[\.\d]+$', long[5:9]):
+            if not use_long and re.match(r'^[\.\d]+$', long[5:9]):
                 # is a serial publication, use short bibstem
                 return short.replace('.', '')
             else:
-                # is book/conference/arxiv, use long bibstem
+                # Use the long bibstem for books, conferences, arXiv and CSL genre.
                 return re.sub(r'\.+$', '', long)
         return self.get_bibstem(bibstem)
 
@@ -109,13 +111,22 @@ class Format:
         parts = xml_string.split(self.xml_placeholder_references)
         return parts[0], parts[1].lstrip('\n')
 
-    def formatted_export(self, output_format, num_docs, references, bibcodes, separator, header='', footer=''):
+    @staticmethod
+    def display_id(doc):
+        """Keep existing citation keys and links stable when a bibcode exists."""
+        return doc.get('bibcode') or doc.get('scix_id') or ''
+
+    def record_url(self, doc):
+        identifier = self.display_id(doc)
+        return current_app.config['EXPORT_SERVICE_FROM_BBB_URL'] + '/' + identifier if identifier else ''
+
+    def formatted_export(self, output_format, num_docs, references, records, separator, header='', footer=''):
         """
 
         :param output_format:
         :param num_docs:
         :param references:
-        :param bibcodes:
+        :param records:
         :param separator:
         :param header:
         :param footer:
@@ -141,8 +152,13 @@ class Format:
             result_dict = {}
             result_dict['num_docs'] = num_docs
             result_dict['docs'] = []
-            for bibcode, reference in zip(bibcodes, references):
-                result_dict['docs'].append({'bibcode': bibcode, 'reference': reference})
+            if len(records) != len(references):
+                raise ValueError('Record and reference counts differ')
+            for record, reference in zip(records, references):
+                entry = {'bibcode': record.get('bibcode') or None, 'reference': reference}
+                if record.get('scix_id'):
+                    entry['scix_id'] = record['scix_id']
+                result_dict['docs'].append(entry)
             if len(header) > 0:
                 result_dict['header'] = header
             if len(footer) > 0:

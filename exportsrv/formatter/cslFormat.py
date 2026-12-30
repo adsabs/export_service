@@ -40,12 +40,14 @@ class CSLFormat(Format):
         self.export_format = export_format
         self.journal_format = journal_format
         self.citation_item = []
-        self.bibcode_list = []
+        self.records = [{'bibcode': item.get('locator'), 'scix_id': item.get('scix_id')}
+                        for item in self.for_cls]
 
         self.__update_data()
 
         # Process the JSON data to generate a citaproc-py BibliographySource.
-        bib_source = CiteProcJSON(self.for_cls)
+        bib_source = CiteProcJSON([{k: v for k, v in item.items() if k != 'scix_id'}
+                                   for item in self.for_cls])
 
         csl_style_fullpath = os.path.realpath(__file__ + "/../../cslstyles")
 
@@ -63,10 +65,6 @@ class CSLFormat(Format):
             citation = Citation([CitationItem(item['id'])])
             self.citation_item.append(citation)
             self.bibliography.register(citation)
-            # this is actually a bibcode that was passed in, but we have to use
-            # one of CSLs predefined ids
-            self.bibcode_list.append(''.join(item.get('locator', '')))
-
 
     def __update_data(self):
         """
@@ -170,11 +168,11 @@ class CSLFormat(Format):
                 data['title'] = mathml_to_plaintext(data['title'])
 
 
-    def __update_author_etal(self, author, the_rest, bibcode):
+    def __update_author_etal(self, author, the_rest, data):
         """
 
         :param author:
-        :param bibcode:
+        :param data:
         :return:
         """
         # for icarus we need to add # authors beside the first author
@@ -183,10 +181,8 @@ class CSLFormat(Format):
         # but we need to turn it to Siltala, J., and 12 colleagues
         if self.csl_style in ('icarus', 'icarus-text'):
             if (' et al.' in author):
-                for data in self.for_cls:
-                    if (data['locator'] == bibcode):
-                        author = author.replace('et al.', 'and {} colleagues'.format(len(data['author']) - 1))
-                        the_rest = the_rest.lstrip('\\')
+                author = author.replace('et al.', 'and {} colleagues'.format(len(data['author']) - 1))
+                the_rest = the_rest.lstrip('\\')
         elif (self.csl_style == 'soph'):
             if ('et al.' in author):
                 author = author.replace('et al.', 'and, ...')
@@ -233,13 +229,13 @@ class CSLFormat(Format):
         return biblio_author, biblio_rest
 
 
-    def __format_output(self, cita, biblio, bibcode, index):
+    def __format_output(self, cita, biblio, citation_key, data):
         """
 
         :param cita:
         :param biblio:
-        :param bibcode:
-        :param index:
+        :param citation_key:
+        :param data:
         :return:
         """
         if self.csl_style in ('aas', 'aas-psj', 'aastex', 'aastex-psj'):
@@ -250,7 +246,7 @@ class CSLFormat(Format):
             biblio = unescape(biblio)
         if self.csl_style == 'icarus-text':
             author, _, rest = biblio.partition('\\ ')
-            author, rest = self.__update_author_etal(author, rest, bibcode)
+            author, rest = self.__update_author_etal(author, rest, data)
             return (author + ' ' + rest.replace('\\ ', ' ')).strip()
 
         if self.csl_style in self.TEXT_STYLES:
@@ -262,8 +258,8 @@ class CSLFormat(Format):
             cita_author, cita_year = '', ''
             biblio_author = cita if self.csl_style == 'apsj' else ''
             biblio_rest = biblio.replace(cita,'')
-            # do not need this, but since we are sending the formats all the fields, empty the bibcode
-            bibcode = ''
+            # do not need this, but since we are sending the formats all the fields, empty the citation_key
+            citation_key = ''
         else:
             cita_author, cita_year = self.__tokenize_cita(cita)
             biblio_author, biblio_rest = self.__tokenize_biblio(biblio)
@@ -275,11 +271,11 @@ class CSLFormat(Format):
 
             # some adjustments to the what is returned from CSL that we can not do with CSL
             cita_author = html_to_laTex(self.__update_author_etal_add_emph(cita_author))
-            biblio_author, biblio_rest = self.__update_author_etal(biblio_author, biblio_rest, bibcode)
+            biblio_author, biblio_rest = self.__update_author_etal(biblio_author, biblio_rest, data)
             biblio_author = html_to_laTex(biblio_author)
             biblio_rest = html_to_laTex(biblio_rest)
         else:
-            biblio_author, biblio_rest = self.__update_author_etal(biblio_author, biblio_rest, bibcode)
+            biblio_author, biblio_rest = self.__update_author_etal(biblio_author, biblio_rest, data)
 
         format_style = {
             'mnras': u'\\bibitem[\\protect\\citeauthoryear{{{}}}{{{}}}]{{{}}} {}{}',
@@ -295,7 +291,7 @@ class CSLFormat(Format):
             'gsa': u'{}{}{}{}{}',
             'ams': u'{}{}{}{}{}',
         }
-        return format_style[self.csl_style].format(cita_author, cita_year, bibcode, biblio_author, biblio_rest)
+        return format_style[self.csl_style].format(cita_author, cita_year, citation_key, biblio_author, biblio_rest)
 
 
     def get(self, export_organizer, output_format):
@@ -308,13 +304,13 @@ class CSLFormat(Format):
         if (export_organizer == adsOrganizer.plain):
             num_docs = 0
             if self.export_format in (adsFormatter.unicode, adsFormatter.html, adsFormatter.latex):
-                num_docs = len(self.bibcode_list)
-                for cita, item, bibcode, i in zip(self.citation_item, self.bibliography.bibliography(), self.bibcode_list, range(len(self.bibcode_list))):
-                    references.append(self.__format_output(str(self.bibliography.cite(cita, '')), str(item), bibcode, i+1))
-            return self.formatted_export(output_format, num_docs, references, self.bibcode_list, '\n')
+                num_docs = len(self.records)
+                for cita, item, record, data in zip(self.citation_item, self.bibliography.bibliography(), self.records, self.for_cls):
+                    references.append(self.__format_output(str(self.bibliography.cite(cita, '')), str(item), self.display_id(record), data))
+            return self.formatted_export(output_format, num_docs, references, self.records, '\n')
         if (export_organizer == adsOrganizer.citation_bibliography):
-            for cita, item, bibcode in zip(self.citation_item, self.bibliography.bibliography(), self.bibcode_list):
-                references.append("%s\n%s\n%s\n"%(bibcode, str(self.bibliography.cite(cita, '')), str(item)))
+            for cita, item, record in zip(self.citation_item, self.bibliography.bibliography(), self.records):
+                references.append("%s\n%s\n%s\n"%(self.display_id(record), str(self.bibliography.cite(cita, '')), str(item)))
             return ''.join(references)
         if (export_organizer == adsOrganizer.bibliography):
             for item in self.bibliography.bibliography():

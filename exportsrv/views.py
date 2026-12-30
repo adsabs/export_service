@@ -6,6 +6,7 @@ from flask_discoverer import advertise
 import json
 
 from exportsrv.utils import get_solr_data
+from exportsrv.identifiers import IdentifierError, validate_identifiers
 from exportsrv.formatter.ads import adsFormatter, adsCSLStyle, adsJournalFormat, adsOrganizer, adsOutputFormat
 from exportsrv.formatter.cslJson import CSLJson
 from exportsrv.formatter.cslFormat import CSLFormat
@@ -40,20 +41,18 @@ def default_solr_fields(author_limit=0):
     :param author_limit:
     :return: list of fields needed from solr
     """
-    if author_limit == 0:
-        return 'author,title,year,pubdate,pub,pub_raw,issue,volume,page,page_range,aff,aff_canonical,doi,abstract,' \
-               'read_count,bibcode,identifier,copyright,keyword,doctype,[citations],comment,pubnote,version,' \
-               'property,esources,data,isbn,eid,issn,arxiv_class,editor,series,publisher,bibstem,page_count,orcid_pub'
-    # if the limit is specified, include it in
-    return 'author,title,year,pubdate,pub,pub_raw,issue,volume,page,page_range,aff,aff_canonical,doi,abstract,' \
-           'read_count,bibcode,identifier,copyright,keyword,doctype,[citations],comment,pubnote,version,' \
-           'property,esources,data,isbn,eid,issn,arxiv_class,editor,series,publisher,bibstem,page_count,orcid_pub,' \
-           f'[fields author={author_limit} aff={author_limit} aff_canonical={author_limit}]'
+    fields = 'author,title,year,pubdate,pub,pub_raw,issue,volume,page,page_range,aff,aff_canonical,doi,abstract,' \
+             'read_count,scix_id,bibcode,alternate_bibcode,identifier,copyright,keyword,doctype,[citations],comment,pubnote,version,' \
+             'property,esources,data,isbn,eid,issn,arxiv_class,editor,series,publisher,bibstem,page_count,orcid_pub'
+    if author_limit:
+        fields += f',[fields author={author_limit} aff={author_limit} aff_canonical={author_limit}]'
+    return fields
 
 
-def return_response(results, status, request_type=''):
+def return_response(results, status, request_type='', solr_data=None):
     """
 
+    :param solr_data: Search response containing any unresolved identifiers
     :param results: results in a dict
     :param status: status code
     :return:
@@ -67,9 +66,14 @@ def return_response(results, status, request_type=''):
         return r
 
     if request_type == 'POST':
+        unresolved = solr_data['response'].get('unresolved') if solr_data else None
+        if unresolved and isinstance(results, dict):
+            results = dict(results, unresolved=unresolved)
         current_app.logger.info('sending response status={status}'.format(status=status))
         r = Response(response=json.dumps(results), status=status)
         r.headers['content-type'] = 'application/json'
+        if unresolved and isinstance(results, str):
+            r.headers['X-Unresolved-Count'] = str(len(unresolved))
         return r
 
     if request_type == 'GET':
@@ -98,7 +102,7 @@ def return_bibTex_format_export(solr_data, include_abs, keyformat, max_author, a
         bibTex_export = BibTexFormat(solr_data, keyformat=keyformat)
         return return_response(bibTex_export.get(include_abs=include_abs, max_author=max_author, author_cutoff=author_cutoff,
                                                  journal_format=journal_format, output_format=export_output_format),
-                               200, request_type)
+                               200, request_type, solr_data)
     return return_response({'error': 'no result from solr'}, 404)
 
 
@@ -114,17 +118,17 @@ def return_fielded_format_export(solr_data, fielded_style, export_output_format,
     if (solr_data is not None):
         fielded_export = FieldedFormat(solr_data)
         if fielded_style == 'ADS':
-            return return_response(fielded_export.get_ads_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_ads_fielded(export_output_format), 200, request_type, solr_data)
         if fielded_style == 'EndNote':
-            return return_response(fielded_export.get_endnote_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_endnote_fielded(export_output_format), 200, request_type, solr_data)
         if fielded_style == 'ProCite':
-            return return_response(fielded_export.get_procite_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_procite_fielded(export_output_format), 200, request_type, solr_data)
         if fielded_style == 'Refman':
-            return return_response(fielded_export.get_refman_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_refman_fielded(export_output_format), 200, request_type, solr_data)
         if fielded_style == 'RefWorks':
-            return return_response(fielded_export.get_refworks_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_refworks_fielded(export_output_format), 200, request_type, solr_data)
         if fielded_style == 'MEDLARS':
-            return return_response(fielded_export.get_medlars_fielded(export_output_format), 200, request_type)
+            return return_response(fielded_export.get_medlars_fielded(export_output_format), 200, request_type, solr_data)
 
     return return_response({'error': 'no result from solr'}, 404)
 
@@ -141,13 +145,13 @@ def return_xml_format_export(solr_data, xml_style, export_output_format, request
     if (solr_data is not None):
         xml_export = XMLFormat(solr_data)
         if xml_style == 'DublinCore':
-            return return_response(xml_export.get_dublincore_xml(output_format=export_output_format), 200, request_type)
+            return return_response(xml_export.get_dublincore_xml(output_format=export_output_format), 200, request_type, solr_data)
         if xml_style == 'Reference':
-            return return_response(xml_export.get_reference_xml(include_abs=False, output_format=export_output_format), 200, request_type)
+            return return_response(xml_export.get_reference_xml(include_abs=False, output_format=export_output_format), 200, request_type, solr_data)
         if xml_style == 'ReferenceAbs':
-            return return_response(xml_export.get_reference_xml(include_abs=True, output_format=export_output_format), 200, request_type)
+            return return_response(xml_export.get_reference_xml(include_abs=True, output_format=export_output_format), 200, request_type, solr_data)
         if xml_style == 'JATS':
-            return return_response(xml_export.get_jats_xml(output_format=export_output_format), 200, request_type)
+            return return_response(xml_export.get_jats_xml(output_format=export_output_format), 200, request_type, solr_data)
 
     return return_response({'error': 'no result from solr'}, 404)
 
@@ -165,7 +169,7 @@ def return_csl_format_export(solr_data, csl_style, export_format, journal_format
     """
     if (solr_data is not None):
         csl_export = CSLFormat(CSLJson(solr_data).get(), csl_style, export_format, journal_format)
-        return return_response(csl_export.get(export_organizer=adsOrganizer.plain, output_format=export_output_format), 200, request_type)
+        return return_response(csl_export.get(export_organizer=adsOrganizer.plain, output_format=export_output_format), 200, request_type, solr_data)
     return return_response({'error': 'no result from solr'}, 404)
 
 
@@ -179,7 +183,7 @@ def return_votable_format_export(solr_data, export_output_format, request_type='
     """
     if (solr_data is not None):
         votable_export = VOTableFormat(solr_data)
-        return return_response(votable_export.get(export_output_format), 200, request_type)
+        return return_response(votable_export.get(export_output_format), 200, request_type, solr_data)
     return return_response({'error': 'no result from solr'}, 404)
 
 
@@ -194,7 +198,7 @@ def return_rss_format_export(solr_data, link, export_output_format, request_type
     """
     if (solr_data is not None):
         rss_export = RSSFormat(solr_data)
-        return return_response(rss_export.get(link, export_output_format), 200, request_type)
+        return return_response(rss_export.get(link, export_output_format), 200, request_type, solr_data)
     return return_response({'error': 'no result from solr'}, 404)
 
 
@@ -207,11 +211,18 @@ def get_payload(request):
     try:
         payload = request.get_json(force=True)  # post data in json
     except:
-        payload = dict(request.form)  # post data in form encoding
+        payload = dict(request.form)
+        for name in ('bibcode', 'identifiers'):
+            if name in payload:
+                payload[name] = request.form.getlist(name)
 
     if not payload:
         return {'error': 'no information received'}, 400
-    if 'bibcode' not in payload:
+    if not isinstance(payload, dict):
+        return {'error': 'Expected a JSON object'}, 400
+    if 'identifiers' in payload and 'bibcode' in payload:
+        return {'error': 'Supply either identifiers or bibcode'}, 400
+    if 'bibcode' not in payload and 'identifiers' not in payload:
         return {'error': 'no bibcode found in payload (parameter name is `bibcode`)'}, 400
     
     return {'payload': payload}, 200
@@ -279,24 +290,26 @@ def export_post_payload_base(payload, style, format=-1):
     else:
         author_limit = 200
 
-    bibcodes = payload['bibcode']
-
-    # verify bibcode is a list and has at least one non empty element
-    if not isinstance(bibcodes, list) or not any(bibcodes):
-        return {'error': 'at least one bibcode is needed in the list'}, 400
-
-    if format == -1:
-        current_app.logger.info('received request with bibcodes={bibcodes} to export in {style} style using sort order={sort}'.
-                    format(bibcodes=','.join(bibcodes), style=style, sort=sort))
-    else:
-        current_app.logger.info('received request with bibcodes={bibcodes} to export in {style} style with output format {format} using sort order={sort}'.
-                    format(bibcodes=','.join(bibcodes), style=style, format=format, sort=sort))
-
-    # if in the test mode, return test solr data
-    if current_app.config['EXPORT_SERVICE_TEST_BIBCODE_GET'] == bibcodes:
+    identifiers = payload.get('identifiers', payload.get('bibcode'))
+    if not isinstance(identifiers, list) or not any(identifiers):
+        return {'error': 'at least one bibcode is needed in the list' if 'bibcode' in payload
+                else 'at least one identifier is needed in the list'}, 400
+    validate_identifiers(identifiers, current_app.config['EXPORT_SERVICE_MAX_RECORDS_SOLR_BIGQUERY'],
+                         legacy='bibcode' in payload)
+    current_app.logger.info('Exporting %d identifiers in %s with sort %s', len(identifiers), style, sort)
+    if current_app.config['EXPORT_SERVICE_TEST_BIBCODE_GET'] == identifiers:
         return solrdata.data, 200
 
-    return get_solr_data(bibcodes=bibcodes, fields=default_solr_fields(author_limit), sort=sort, encode_style=adsFormatter().native_encoding(format)), 200
+    results = get_solr_data(identifiers, default_solr_fields(author_limit), sort,
+                            encode_style=adsFormatter().native_encoding(format), raise_on_error=True)
+    if results is None:
+        return {'error': 'no result from solr'}, 404
+    return results, 200
+
+
+@bp.errorhandler(IdentifierError)
+def identifier_error(error):
+    return return_response({'error': str(error)}, error.status)
 
 
 def export_post_payload_BibTex(payload, style):
@@ -357,20 +370,13 @@ def export_get(bibcode, style, format=-1):
     :param format:
     :return:
     """
-    if format == -1:
-        current_app.logger.debug('received request with bibcode={bibcode} to export in {style} style'.
-                    format(bibcode=bibcode, style=style))
-    else:
-        current_app.logger.debug('received request with bibcode={bibcode} to export in {style} style with output format {format}'.
-                    format(bibcode=bibcode, style=style, format=format))
-
-    sort = 'date desc, bibcode desc'
-
-    # if in the test mode, return test solr data
     if current_app.config['EXPORT_SERVICE_TEST_BIBCODE_GET'] == bibcode:
         return solrdata.data_2
-
-    return get_solr_data(bibcodes=[bibcode], fields=default_solr_fields(), sort=sort, encode_style=adsFormatter().native_encoding(format))
+    validate_identifiers([bibcode], 1, legacy=True)
+    current_app.logger.debug('Exporting one identifier in %s', style)
+    sort = 'date desc, bibcode desc'
+    return get_solr_data(bibcodes=[bibcode], fields=default_solr_fields(), sort=sort,
+                         encode_style=adsFormatter().native_encoding(format), raise_on_error=True)
 
 @register_endpoint('BibTeX', 'tagged', 'bib')
 @advertise(scopes=[], rate_limit=[1000, 3600 * 24])
@@ -1234,7 +1240,7 @@ def custom_format_export():
         if status == 200:
             custom_export.set_json_from_solr(results)
             export_output_format = get_export_output_format_from_payload(payload)
-            return return_response(custom_export.get(output_format=export_output_format), 200, 'POST')
+            return return_response(custom_export.get(output_format=export_output_format), 200, 'POST', results)
 
     return return_response(results, status)
 
