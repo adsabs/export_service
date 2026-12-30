@@ -2,9 +2,9 @@ import requests
 import json
 
 
-def query_solr(query, start=1, rows=2000, fl='bibcode'):
+def query_solr(query, start=0, rows=2000, fl='scix_id'):
     """
-    to get the list of bibcodes, note that 2000 is the maximum numbero rows that can be extracted with a request
+    Retrieve up to 2,000 SciX IDs per request.
 
     :param query:
     :param start:
@@ -66,11 +66,11 @@ api_token = 'your token here'
 
 if __name__ == "__main__":
 
-    # 1- get list of bibcodes from ADS for your query, format them into a list and init the data with them
-    docs, status_code = query_solr(query='author:"shapurian, g" year:2024', fl='bibcode')
+    # 1- Get SciX IDs for the query and prepare the export request.
+    docs, status_code = query_solr(query='author:"shapurian, g" year:2024', fl='scix_id')
     if status_code == 200:
-        identifiers = [doc['bibcode'] for doc in docs]
-        data = {"bibcode": identifiers}
+        identifiers = [doc['scix_id'] for doc in docs]
+        data = {"identifiers": identifiers}
 
         # 2 - include optional parameters (applicable to all formats); skip if not needed
         # default values for these optional parameters are set below and can be modified as needed

@@ -325,7 +325,7 @@ class TestExports(TestCase):
         # now compare it with an already formatted data that we know is correct
         assert (custom_format.get(adsOutputFormat.classic) == customTest.data)
         # verify correct solr fields are fetched
-        assert (custom_format.get_solr_fields() == 'author,year,pub,volume,page,page_range,bibcode,bibstem')
+        assert (custom_format.get_solr_fields() == 'author,year,pub,volume,page,page_range,bibcode,bibstem,scix_id,alternate_bibcode,identifier')
 
 
     def test_ads_formatter(self):
@@ -341,7 +341,7 @@ class TestExports(TestCase):
         """ test default list of solr fields """
 
         default_fields = 'author,title,year,pubdate,pub,pub_raw,issue,volume,page,page_range,aff,aff_canonical,doi,abstract,' \
-                         'read_count,bibcode,identifier,copyright,keyword,doctype,[citations],comment,pubnote,version,' \
+                         'read_count,scix_id,bibcode,alternate_bibcode,identifier,copyright,keyword,doctype,[citations],comment,pubnote,version,' \
                          'property,esources,data,isbn,eid,issn,arxiv_class,editor,series,publisher,bibstem,page_count,orcid_pub'
         assert (views.default_solr_fields() == default_fields)
 
@@ -919,7 +919,7 @@ class TestExports(TestCase):
         # now compare it with an already formatted data that we know is correct
         assert (custom_format.get(adsOutputFormat.classic) == customTest.data_publisher)
         # verify correct solr fields are fetched
-        assert (custom_format.get_solr_fields() == 'author,year,pub,volume,publisher,page,page_range,bibcode,bibstem')
+        assert (custom_format.get_solr_fields() == 'author,year,pub,volume,publisher,page,page_range,bibcode,bibstem,scix_id,alternate_bibcode,identifier')
 
 
     def test_ads_publisher(self):

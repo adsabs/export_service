@@ -618,7 +618,7 @@ class FieldedFormat(Format):
             elif (field == 'comment'):
                 result += self.__add_in(fields[field], self.__format_line_wrapped(self.__add_comment(a_doc)))
             elif (field == 'url'):
-                result += self.__add_in(fields[field], current_app.config['EXPORT_SERVICE_FROM_BBB_URL'] + '/' + a_doc.get('bibcode', ''))
+                result += self.__add_in(fields[field], self.record_url(a_doc))
             elif (field == 'endRecord'):
                 result += (fields[field] + '\n')
             elif (field == 'pub_raw'):
@@ -667,14 +667,14 @@ class FieldedFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         if (self.status == 0):
             fields = self.__get_tags(export_format)
             num_docs = self.get_num_docs()
             for index in range(num_docs):
                 references.append(self.__get_doc(index, fields, export_format))
-                bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
-        return self.formatted_export(output_format, num_docs, references, bibcodes, '\n\n')
+                records.append(self.from_solr['response'].get('docs')[index])
+        return self.formatted_export(output_format, num_docs, references, records, '\n\n')
 
 
     def get_ads_fielded(self, output_format):

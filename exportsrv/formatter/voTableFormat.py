@@ -77,7 +77,7 @@ class VOTableFormat(Format):
         item = ET.Element('TR')
         for field in fields:
             if (field == 'bibcode'):
-                self.__add_in_table_data(item, a_doc.get(field, ''))
+                self.__add_in_table_data(item, a_doc.get(field) or '')
             elif (field == 'title'):
                 self.__add_in_table_data(item, mathml_to_plaintext(''.join(a_doc.get(field, ''))))
             elif (field == 'author'):
@@ -87,7 +87,9 @@ class VOTableFormat(Format):
             elif (field == 'pubdate'):
                 self.__add_in_table_data(item, self.__format_date(a_doc.get(field, '')))
             elif (field == 'url'):
-                self.__add_in_table_data(item, current_app.config.get('EXPORT_SERVICE_FROM_BBB_URL') + '/' + a_doc.get('bibcode', ''))
+                self.__add_in_table_data(item, self.record_url(a_doc))
+        if self.include_scix:
+            self.__add_in_table_data(item, a_doc.get('scix_id') or '')
         return item
 
     def __to_string(self, element, declaration=True):
@@ -127,6 +129,8 @@ class VOTableFormat(Format):
                   ("source", "char" , "*", "Publication infromation"),
                   ("date", "char" , "10", "Publication Date"),
                   ("url", "char" , "*", "Resource URL")]
+        if self.include_scix:
+            fields.append(('scix_id', 'char', '19', 'SciX identifier for the record'))
         for f in fields:
             field = ET.SubElement(table, "FIELD")
             field.set("ID", f[0])
@@ -155,14 +159,15 @@ class VOTableFormat(Format):
         """
         num_docs = 0
         references = []
-        bibcodes = []
+        records = []
         header = footer = ''
         if (self.status == 0):
             num_docs = self.get_num_docs()
+            self.include_scix = any(not doc.get('bibcode') for doc in self.from_solr['response']['docs'])
             outer_structure = self.__get_outer_structure(num_docs)
             header, footer = self.get_top_and_bottom_xml_references(outer_structure)
             # add data nodes
             for index in range(num_docs):
                 references.append(self.__to_string(self.__get_doc(index), False))
-                bibcodes.append(self.from_solr['response'].get('docs')[index]['bibcode'])
-        return self.formatted_export(output_format, num_docs, references, bibcodes, '\n', header, footer)
+                records.append(self.from_solr['response'].get('docs')[index])
+        return self.formatted_export(output_format, num_docs, references, records, '\n', header, footer)

@@ -10,13 +10,45 @@ import re
 from lxml import etree
 
 from exportsrv.formatter.ads import adsFormatter
+from exportsrv.identifiers import IdentifierError, bigquery_body, reconcile, search_query
 
 re_valid_affiliation = re.compile(r'[A-Za-z]{3,}')
-def get_solr_data(bibcodes, fields, sort, start=0, encode_style=None):
+
+
+def _validate_export_response(data):
+    if not isinstance(data, dict):
+        raise IdentifierError('Invalid search response', 502)
+    header = data.get('responseHeader')
+    result = data.get('response')
+    if not isinstance(header, dict) or header.get('status') != 0 or not isinstance(result, dict):
+        raise IdentifierError('Invalid search response', 502)
+    # A timed-out search can have consistent counts even when hits are missing.
+    if str(header.get('partialResults', False)).lower() != 'false':
+        raise IdentifierError('Search returned partial results', 502)
+    count = result.get('numFound')
+    docs = result.get('docs')
+    if type(count) is not int or not isinstance(docs, list) or count != len(docs):
+        raise IdentifierError('Search returned incomplete or inconsistent results', 502)
+    for doc in docs:
+        if not isinstance(doc, dict):
+            raise IdentifierError('Invalid search document', 502)
+        for field in ('bibcode', 'scix_id'):
+            if doc.get(field) is not None and not isinstance(doc[field], str):
+                raise IdentifierError('Invalid search identifier', 502)
+        for field in ('alternate_bibcode', 'identifier'):
+            aliases = doc.get(field)
+            if aliases is None or isinstance(aliases, str):
+                continue
+            if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
+                raise IdentifierError('Invalid search aliases', 502)
+
+
+def get_solr_data(bibcodes, fields, sort, start=0, encode_style=None, raise_on_error=False):
     """
 
     :param bibcodes:
     :param fields:
+    :param raise_on_error: propagate Search request failures to the export views
     :param start:
     :param sort:
     :return:
@@ -24,13 +56,13 @@ def get_solr_data(bibcodes, fields, sort, start=0, encode_style=None):
     authorization = current_app.config.get('SERVICE_TOKEN', None) or \
                     request.headers.get('X-Forwarded-Authorization', request.headers.get('Authorization', ''))
 
-    rows = min(current_app.config['EXPORT_SERVICE_MAX_RECORDS_SOLR_BIGQUERY'], len(bibcodes))
+    identifiers = bibcodes  # Retain the legacy keyword for direct callers.
+    rows = min(current_app.config['EXPORT_SERVICE_MAX_RECORDS_SOLR_BIGQUERY'], len(identifiers))
 
     try:
-        # use query if rows <= allowed number of bibcodes for query
         if rows <= current_app.config['EXPORT_SERVICE_MAX_RECORDS_SOLR_QUERY']:
             params = {
-                'q': 'identifier:("' + '" OR "'.join(bibcodes) + '")',
+                'q': search_query(identifiers),
                 'rows': rows,
                 'start': start,
                 'sort': sort if sort != current_app.config['EXPORT_SERVICE_NO_SORT_SOLR'] else '',
@@ -55,7 +87,7 @@ def get_solr_data(bibcodes, fields, sort, start=0, encode_style=None):
             response = current_app.client.post(
                 url=current_app.config['EXPORT_SOLR_BIGQUERY_URL'],
                 params=params,
-                data='bibcode\n' + '\n'.join(bibcodes),
+                data=bigquery_body(identifiers),
                 headers={'Authorization': authorization, 'Content-Type': 'big-query/csv'}
             )
 
@@ -63,53 +95,49 @@ def get_solr_data(bibcodes, fields, sort, start=0, encode_style=None):
 
         # make sure solr found the documents
         from_solr = response.json()
-        if (from_solr.get('response')):
-            num_docs = from_solr['response'].get('numFound', 0)
-            if num_docs > 0:
-                for doc in from_solr['response']['docs']:
-                    # before proceeding remove the compounded field and assign it to individual count variables
-                    citations = doc.pop('[citations]', None)
-                    if citations is not None:
-                        doc.update({u'num_references':citations['num_references']})
-                        doc.update({u'num_citations':citations['num_citations']})
-                    # replace any html entities in both title and abstract
-                    for field in ['title', 'abstract']:
-                        if field in doc:
-                            field_str = doc.get(field)
-                            if isinstance(field_str, list):
-                                field_str[0] = replace_html_entity(field_str[0], encode_style)
-                            elif isinstance(field_str, str):
-                                field_str = replace_html_entity(field_str, encode_style)
-                            doc[field] = field_str
-                    # if canonical affiliation is a valid affiliation, isn't just dashes use that, otherwise use aff
-                    aff_canonical = doc.pop('aff_canonical', None)
-                    if aff_canonical:
-                        aff = [canonical if re_valid_affiliation.match(canonical) else regular for regular, canonical in zip(doc.get('aff'), aff_canonical)]
-                        doc.update({u'aff': aff})
-                    # if there are multiple doi, most likely it is the published and arXiv dois, remove the arXiv
-                    if doc.get('doi') and len(doc.get('doi')) > 1:
-                        doi = [d for d in doc['doi'] if 'arXiv' not in d]
-                        doc['doi'] = doi
-                from_solr['response']['numFound'] = len(from_solr['response']['docs'])
-                # reorder the list based on the list of bibcodes provided
-                if sort == current_app.config['EXPORT_SERVICE_NO_SORT_SOLR']:
-                    new_docs = []
-                    for bibcode in bibcodes:
-                        for i, doc in enumerate(from_solr['response']['docs']):
-                            if bibcode in doc['identifier']:
-                                new_docs.append(doc)
-                                from_solr['response']['docs'].pop(i)
-                                break
-                    from_solr['response']['docs'] = new_docs
-                    from_solr['response']['numFound'] = len(new_docs)
-                return from_solr
-
+        _validate_export_response(from_solr)
+        num_docs = from_solr['response'].get('numFound', 0)
+        if num_docs > 0:
+            for doc in from_solr['response']['docs']:
+                # before proceeding remove the compounded field and assign it to individual count variables
+                citations = doc.pop('[citations]', None)
+                if citations is not None:
+                    doc.update({u'num_references':citations['num_references']})
+                    doc.update({u'num_citations':citations['num_citations']})
+                # replace any html entities in both title and abstract
+                for field in ['title', 'abstract']:
+                    if field in doc:
+                        field_str = doc.get(field)
+                        if isinstance(field_str, list):
+                            field_str[0] = replace_html_entity(field_str[0], encode_style)
+                        elif isinstance(field_str, str):
+                            field_str = replace_html_entity(field_str, encode_style)
+                        doc[field] = field_str
+                # if canonical affiliation is a valid affiliation, isn't just dashes use that, otherwise use aff
+                aff_canonical = doc.pop('aff_canonical', None)
+                if aff_canonical:
+                    aff = [canonical if re_valid_affiliation.match(canonical) else regular for regular, canonical in zip(doc.get('aff'), aff_canonical)]
+                    doc.update({u'aff': aff})
+                # if there are multiple doi, most likely it is the published and arXiv dois, remove the arXiv
+                if doc.get('doi') and len(doc.get('doi')) > 1:
+                    doi = [d for d in doc['doi'] if 'arXiv' not in d]
+                    doc['doi'] = doi
+            result = from_solr['response']
+            docs, missing = reconcile(result['docs'], identifiers,
+                                      sort == current_app.config['EXPORT_SERVICE_NO_SORT_SOLR'],
+                                      require_scix='scix_id' in fields.split(','))
+            result.update(docs=docs, numFound=len(docs))
+            if missing:
+                result['unresolved'] = missing
+            return from_solr
         current_app.logger.error('Solr returned {response}.'.format(response=response))
         return None
     except requests.exceptions.RequestException as e:
         # catastrophic error. bail.
         current_app.logger.error('Solr exception. Terminated request.')
         current_app.logger.error(str(e))
+        if raise_on_error:
+            raise IdentifierError('Search request failed', 502) from e
         return None
 
 def get_eprint(solr_doc):
